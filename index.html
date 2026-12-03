@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0f3327" />
   <title>Q Berries · Planos Licapa</title>
-  <link rel="stylesheet" href="map.css?v=24" />
+  <link rel="stylesheet" href="map.css?v=34" />
 </head>
 <body class="fundo-licapa1 is-locked">
   <!-- Gate de acceso (contraseña) -->
@@ -143,6 +143,38 @@
     </aside>
 
     <section class="map-panel">
+      <div class="mob-chrome" id="mobChrome" aria-hidden="true">
+        <div class="mob-head">
+          <div class="mob-brand">
+            <div class="mob-brand-copy">
+              <span class="eyebrow">Planos oficiales</span>
+              <strong id="mobTitle">LICAPA I</strong>
+            </div>
+          </div>
+          <div class="mob-head-actions">
+            <select id="mobFundoSelect" class="mob-fundo-select" aria-label="Seleccionar fundo">
+              <option value="licapa1">LICAPA I</option>
+              <option value="licapa2">LICAPA II</option>
+            </select>
+            <button type="button" class="mob-logout" id="mobLogoutBtn" title="Cerrar sesión">Salir</button>
+          </div>
+        </div>
+        <div class="mob-resumen">
+          <p class="mob-resumen-label">Resumen</p>
+          <div class="mob-kpis" id="mobKpis">
+            <div class="mob-kpi"><span>Lotes</span><strong id="mobKpiLots">—</strong></div>
+            <div class="mob-kpi"><span>Área</span><strong id="mobKpiHa">—</strong></div>
+            <div class="mob-kpi"><span>Módulos</span><strong id="mobKpiMods">—</strong></div>
+            <div class="mob-kpi"><span>Filtro</span><strong id="mobKpiFilter">Todos</strong></div>
+          </div>
+        </div>
+        <div class="mob-mod-scroll" id="mobModScroll" role="tablist" aria-label="Filtrar por módulo"></div>
+        <div class="mob-foot-bar">
+          <span id="mobFilterInfo">—</span>
+          <span>Q Berries · planos</span>
+        </div>
+      </div>
+
       <div class="map-shell">
         <div class="map-banner">
           <strong id="mapBannerText">PLANO · FUNDO LICAPA I · ARÁNDANO</strong>
@@ -157,6 +189,14 @@
             </div>
           </div>
           <div class="hint">Zoom · arrastra · toca un lote</div>
+          <div class="map-mobile-ui" id="mapMobileUi" aria-hidden="true">
+            <button type="button" class="mob-fab-panel" id="mobPanelToggle" title="Ocultar panel" aria-label="Ocultar panel" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/>
+                <path d="M18 15l3-3-3-3"/>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -169,6 +209,6 @@
 
   <script src="licapa1/data.js?v=18"></script>
   <script src="licapa2/data.js?v=18"></script>
-  <script src="map.js?v=26"></script>
+  <script src="map.js?v=32"></script>
 </body>
 </html>

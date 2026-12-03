@@ -19,6 +19,16 @@
   const kpiFundo = document.getElementById("kpiFundo");
   const kpiHa = document.getElementById("kpiHa");
   const kpiLots = document.getElementById("kpiLots");
+  const mobChrome = document.getElementById("mobChrome");
+  const mobTitle = document.getElementById("mobTitle");
+  const mobFundoSelect = document.getElementById("mobFundoSelect");
+  const mobModScroll = document.getElementById("mobModScroll");
+  const mobFilterInfo = document.getElementById("mobFilterInfo");
+  const mobKpiLots = document.getElementById("mobKpiLots");
+  const mobKpiHa = document.getElementById("mobKpiHa");
+  const mobKpiMods = document.getElementById("mobKpiMods");
+  const mobKpiFilter = document.getElementById("mobKpiFilter");
+  const MOBILE_MQ = "(max-width: 768px), ((max-height: 520px) and (max-width: 1024px))";
 
   let activeFundoId = "licapa1";
   let data = null;
@@ -34,14 +44,22 @@
   let activeMod = null;
   let selectedKey = "";
 
-  // Mismo tamaño base que el plano original (Licapa I y II iguales)
+  // Mismo motor visual que Desktop/mapa
   let baseCellW = 40;
   let baseCellH = 38;
   let cellW = baseCellW;
   let cellH = baseCellH;
+  let mapW = 0;
+  let mapH = 0;
   let zoomMul = 1;
   let minZoomMul = 0.2;
   let maxZoomMul = 4;
+  const MOB_READ_CELL_W = 38;
+  const MOB_READ_CELL_H = 36;
+  const MOB_CELL_W = 22;
+  const MOB_CELL_H = 32;
+  const MOB_OVERVIEW_FS = 6;
+  let mobViewScale = 1;
   let panX = 0;
   let panY = 0;
 
@@ -88,107 +106,224 @@
     byPos = new Map(lots.map(l => [`${l.r},${l.c}`, l]));
   }
 
+  function isMobileMap() {
+    return window.matchMedia(MOBILE_MQ).matches;
+  }
+
+  let mobChromeOpen = true;
+  try { mobChromeOpen = sessionStorage.getItem("mapa-web-mob-chrome") !== "0"; } catch (_) {}
+
+  function syncMobileChromeUi() {
+    const mobile = isMobileMap();
+    const show = mobile && mobChromeOpen;
+    document.body.classList.toggle("is-mobile", mobile);
+    document.body.classList.toggle("mob-chrome-hidden", mobile && !mobChromeOpen);
+    if (mobChrome) {
+      mobChrome.style.display = "";
+      mobChrome.setAttribute("aria-hidden", show ? "false" : "true");
+    }
+    const mobUi = document.getElementById("mapMobileUi");
+    if (mobUi) {
+      mobUi.style.display = "";
+      mobUi.setAttribute("aria-hidden", mobile ? "false" : "true");
+    }
+    const panelBtn = document.getElementById("mobPanelToggle");
+    if (panelBtn) {
+      const label = show ? "Ocultar panel" : "Mostrar panel";
+      panelBtn.title = label;
+      panelBtn.setAttribute("aria-label", label);
+      panelBtn.setAttribute("aria-pressed", show ? "true" : "false");
+    }
+  }
+
+  function toggleMobChrome() {
+    mobChromeOpen = !mobChromeOpen;
+    try { sessionStorage.setItem("mapa-web-mob-chrome", mobChromeOpen ? "1" : "0"); } catch (_) {}
+    syncMobileChromeUi();
+    requestAnimationFrame(() => {
+      fitToScreen();
+      requestAnimationFrame(fitToScreen);
+    });
+  }
+
+  function getViewportSize() {
+    if (!viewport) return { w: 1, h: 1 };
+    const s = getComputedStyle(viewport);
+    const pl = parseFloat(s.paddingLeft) || 0;
+    const pr = parseFloat(s.paddingRight) || 0;
+    const pt = parseFloat(s.paddingTop) || 0;
+    const pb = parseFloat(s.paddingBottom) || 0;
+    return {
+      w: Math.max(1, viewport.clientWidth - pl - pr),
+      h: Math.max(1, viewport.clientHeight - pt - pb)
+    };
+  }
+
+  function updateMobOverviewScale() {
+    if (!isMobileMap() || zoomMul > 1.001) return;
+    const { w, h } = getViewportSize();
+    const inset = 4;
+    const availW = Math.max(1, w - inset);
+    const availH = Math.max(1, h - inset);
+    mobViewScale = Math.min(1, Math.min(availW / Math.max(1, mapW), availH / Math.max(1, mapH)));
+  }
+
   function mapDisplaySize() {
-    return { w: cols * cellW, h: rowsCount * cellH };
+    if (isMobileMap() && zoomMul <= 1.001 && mobViewScale < 0.999) {
+      return { w: mapW * mobViewScale, h: mapH * mobViewScale };
+    }
+    return { w: mapW, h: mapH };
   }
 
   function applyTransform() {
     if (!scaler) return;
-    scaler.style.transform = `translate(${panX}px, ${panY}px)`;
+    let transform = `translate(${panX}px, ${panY}px)`;
+    if (isMobileMap() && zoomMul <= 1.001 && mobViewScale < 0.999) {
+      transform += ` scale(${mobViewScale})`;
+    }
+    scaler.style.transform = transform;
+    if (zoomChip) {
+      const pct = isMobileMap()
+        ? Math.round((zoomMul / Math.max(0.01, minZoomMul)) * 100)
+        : Math.round(zoomMul * 100);
+      zoomChip.textContent = pct + "%";
+    }
+  }
+
+  function computeCellFontSize(cw, ch, mobile) {
+    const padV = 3;
+    const padH = mobile ? 3 : 2;
+    const availH = Math.max(1, ch - padV);
+    const availW = Math.max(1, cw - padH);
+    if (mobile) {
+      const fs = Math.min(availH / (3 * 1.04), availW / 4.5);
+      if (cw >= MOB_READ_CELL_W - 2 && ch >= MOB_READ_CELL_H - 2) return Math.max(10, fs);
+      if (cw >= 24) return Math.max(7, fs);
+      return Math.max(4, fs);
+    }
+    const fs = Math.min(availH / (3 * 1.03), availW / 4.55);
+    const minFs = cw >= 40 ? 10 : (cw >= 32 ? 9 : 7);
+    return Math.max(minFs, fs);
   }
 
   function applyMapLayout() {
+    const mobile = isMobileMap();
     cellW = baseCellW * zoomMul;
     cellH = baseCellH * zoomMul;
-    // Misma tipografía Licapa I / II (escala con la celda)
-    const fs = Math.max(6.5, Math.min(12, Math.min(cellW, cellH) * 0.22));
-    const borderW = Math.max(1, Math.min(2.5, Math.round(zoomMul * 1.2)));
-    grid.style.width = (cols * cellW) + "px";
-    grid.style.height = (rowsCount * cellH) + "px";
+    mapW = cols * cellW;
+    mapH = rowsCount * cellH;
+    grid.style.width = mapW + "px";
+    grid.style.height = mapH + "px";
     grid.style.gridTemplateColumns = `repeat(${cols}, ${cellW}px)`;
     grid.style.gridTemplateRows = `repeat(${rowsCount}, ${cellH}px)`;
-    grid.style.setProperty("--fs-cell", fs + "px");
-    grid.style.setProperty("--cell-border", borderW + "px");
     if (stage) {
-      stage.style.width = (cols * cellW) + "px";
-      stage.style.height = (rowsCount * cellH) + "px";
+      stage.style.width = mapW + "px";
+      stage.style.height = mapH + "px";
     }
     if (scaler) {
-      scaler.style.width = (cols * cellW) + "px";
-      scaler.style.height = (rowsCount * cellH) + "px";
+      scaler.style.width = mapW + "px";
+      scaler.style.height = mapH + "px";
     }
-    if (zoomChip) zoomChip.textContent = Math.round(zoomMul * 100) + "%";
+    const fsCell = computeCellFontSize(cellW, cellH, mobile);
+    const mobOverview =
+      mobile &&
+      zoomMul <= 1.001 &&
+      Math.abs(cellW - MOB_CELL_W) < 0.01 &&
+      Math.abs(cellH - MOB_CELL_H) < 0.01;
+    if (mobOverview) {
+      grid.style.setProperty("--fs-cell", MOB_OVERVIEW_FS + "px");
+      grid.style.setProperty("--cell-border", "1px");
+    } else {
+      grid.style.setProperty("--fs-cell", Math.round(fsCell) + "px");
+      grid.style.setProperty("--cell-border", Math.max(1, Math.min(3, Math.round(zoomMul))) + "px");
+    }
+    grid.classList.toggle("map-zoomed", mobile && zoomMul > minZoomMul * 1.04);
     renderMapLabels();
   }
 
   function clampPan() {
-    const rect = stageClip.getBoundingClientRect();
-    const disp = mapDisplaySize();
-    const pad = 48;
-    const minX = Math.min(pad, rect.width - disp.w - pad);
-    const minY = Math.min(pad, rect.height - disp.h - pad);
-    const maxX = Math.max(pad, rect.width - pad);
-    const maxY = Math.max(pad, rect.height - pad);
-    // Permitir pan completo (Licapa II es más ancho: no recortar)
-    panX = Math.min(maxX, Math.max(minX, panX));
-    panY = Math.min(maxY, Math.max(minY, panY));
-  }
-
-  function isMobileMap() {
-    return window.matchMedia("(max-width: 900px)").matches;
+    const { w, h } = getViewportSize();
+    const edge = 1;
+    const { w: dispW, h: dispH } = mapDisplaySize();
+    if (dispW <= w + 1) panX = (w - dispW) / 2;
+    else panX = Math.max(w - dispW - edge, Math.min(edge, panX));
+    if (dispH <= h + 1) panY = (h - dispH) / 2;
+    else panY = Math.max(h - dispH - edge, Math.min(edge, panY));
   }
 
   function defaultStartZoom() {
-    // Desktop: Licapa I 111%, Licapa II 115%. Móvil: sin forzar.
+    // Desktop: Licapa I 111%, Licapa II 115%. Móvil: motor mapa (MOB_CELL).
     if (isMobileMap()) return null;
     return activeFundoId === "licapa2" ? 1.15 : 1.11;
   }
 
   function fitToScreen() {
-    // Misma celda base en ambos fundos
-    baseCellW = 40;
-    baseCellH = 38;
-    const rect = stageClip.getBoundingClientRect();
-    const availW = Math.max(40, rect.width - 8);
-    const availH = Math.max(40, rect.height - 8);
-    const fitZoom = Math.min(
-      availW / (cols * baseCellW),
-      availH / (rowsCount * baseCellH)
-    );
+    const { w, h } = getViewportSize();
+    const inset = isMobileMap() ? 4 : 2;
+    const availW = Math.max(1, w - inset);
+    const availH = Math.max(1, h - inset);
 
-    const startZoom = defaultStartZoom();
-    if (startZoom != null) {
-      // Desktop: arranca y no puede bajar de 111% / 115%
+    if (isMobileMap()) {
+      // Igual que Desktop/mapa: celdas fijas + scale overview
+      baseCellW = MOB_CELL_W;
+      baseCellH = MOB_CELL_H;
+      zoomMul = 1;
+      minZoomMul = 1;
+      applyMapLayout();
+      updateMobOverviewScale();
+      maxZoomMul = Math.max(3.5, MOB_READ_CELL_W / MOB_CELL_W);
+    } else {
+      baseCellW = 40;
+      baseCellH = 38;
+      const fitZoom = Math.min(
+        availW / (cols * baseCellW),
+        availH / (rowsCount * baseCellH)
+      );
+      const startZoom = defaultStartZoom();
       minZoomMul = startZoom;
       maxZoomMul = Math.max(4, startZoom * 4);
       zoomMul = startZoom;
-    } else {
-      // Celular: fit normal (sin piso 111/115)
-      minZoomMul = Math.min(1, Math.max(0.2, fitZoom));
-      maxZoomMul = Math.max(4, 1 / Math.max(0.2, minZoomMul));
-      zoomMul = fitZoom >= 1 ? Math.min(maxZoomMul, fitZoom) : 1;
+      // Si el fit es muy chico no importa: el piso desktop manda
+      void fitZoom;
+      applyMapLayout();
+      mobViewScale = 1;
     }
 
-    applyMapLayout();
     const disp = mapDisplaySize();
-    panX = (rect.width - disp.w) / 2;
-    panY = (rect.height - disp.h) / 2;
+    panX = (w - disp.w) / 2;
+    panY = (h - disp.h) / 2;
     clampPan();
     applyTransform();
   }
 
   function applyZoom(next, cx, cy) {
-    const rect = stageClip.getBoundingClientRect();
-    const px = cx != null ? cx - rect.left : rect.width / 2;
-    const py = cy != null ? cy - rect.top : rect.height / 2;
-    const prev = zoomMul;
+    const prevDisp = mapDisplaySize();
+    const prevMul = zoomMul;
     zoomMul = Math.min(maxZoomMul, Math.max(minZoomMul, next));
-    if (Math.abs(zoomMul - prev) < 1e-6) return;
-    const fx = (px - panX) / (cols * baseCellW * prev);
-    const fy = (py - panY) / (rowsCount * baseCellH * prev);
+    if (isMobileMap() && zoomMul > 1.001) mobViewScale = 1;
     applyMapLayout();
-    panX = px - fx * cols * baseCellW * zoomMul;
-    panY = py - fy * rowsCount * baseCellH * zoomMul;
+    if (isMobileMap() && zoomMul <= 1.001) {
+      updateMobOverviewScale();
+      if (prevMul > 1.001) {
+        const { w, h } = getViewportSize();
+        const disp = mapDisplaySize();
+        panX = (w - disp.w) / 2;
+        panY = (h - disp.h) / 2;
+        clampPan();
+        applyTransform();
+        return;
+      }
+    }
+    if (cx != null && cy != null && prevDisp.w > 0 && prevDisp.h > 0) {
+      const rect = viewport.getBoundingClientRect();
+      const px = cx - rect.left;
+      const py = cy - rect.top;
+      const fx = (px - panX) / prevDisp.w;
+      const fy = (py - panY) / prevDisp.h;
+      const disp = mapDisplaySize();
+      panX = px - fx * disp.w;
+      panY = py - fy * disp.h;
+    }
     clampPan();
     applyTransform();
   }
@@ -271,49 +406,103 @@
     })[id] || { accent: "#455a64", soft: "#eceff1", bar: "#90a4ae" };
   }
 
-  function renderModules() {
-    if (!modList) return;
-    modList.innerHTML = "";
-    const totalHa = Number(data && data.totalHa) || modules.reduce((s, m) => s + (Number(m.ha) || 0), 0) || 1;
-    modules.forEach((m, i) => {
-      const count = countLotesModulo(m);
-      const ha = Number(m.ha) || 0;
-      const haTxt = ha.toFixed(2);
-      const pct = Math.max(0, Math.min(100, (ha / totalHa) * 100));
-      const pctTxt = pct.toFixed(1) + "%";
+  function setActiveMod(id) {
+    activeMod = id == null ? null : Number(id);
+    applyModFilter();
+    renderModules();
+    updateMobileKpis();
+  }
+
+  function buildMobModChips() {
+    if (!mobModScroll) return;
+    mobModScroll.innerHTML = "";
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "mob-mod-chip" + (activeMod == null ? " active" : "");
+    allBtn.textContent = "Todos";
+    allBtn.addEventListener("click", () => setActiveMod(null));
+    mobModScroll.appendChild(allBtn);
+    modules.forEach(m => {
       const theme = moduleTheme(m.id);
+      const count = countLotesModulo(m);
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "mod-card" + (activeMod === m.id ? " is-on" : "");
-      btn.dataset.mod = String(m.id);
-      btn.style.setProperty("--mod-accent", theme.accent);
-      btn.style.setProperty("--mod-soft", theme.soft);
-      btn.style.setProperty("--mod-bar", theme.bar);
-      btn.title = `${m.label} · ${count} lotes · ${haTxt} ha · ${pctTxt}`;
-      btn.innerHTML = `
-        <div class="mod-card-top">
-          <div class="mod-card-id">
-            <span class="mod-card-ico" aria-hidden="true">
-              <i></i><i></i><i></i>
-            </span>
-            <b>${m.label}</b>
-          </div>
-          <span class="mod-card-pct">${pctTxt}</span>
-        </div>
-        <div class="mod-card-ha"><strong>${haTxt}</strong><small>ha</small></div>
-        <div class="mod-card-lots">${count} lote${count === 1 ? "" : "s"}</div>
-        <div class="mod-card-bar" aria-hidden="true"><span data-bar-pct="${pct.toFixed(2)}"></span></div>`;
-      btn.addEventListener("click", () => {
-        const id = Number(m.id);
-        activeMod = activeMod === id ? null : id;
-        applyModFilter();
-        renderModules();
-      });
-      modList.appendChild(btn);
-      const bar = btn.querySelector(".mod-card-bar span");
-      // Cascada: una se llena, luego la siguiente, en ola continua
-      playBarAnim(bar, pct, 0.55 + i * 0.42, 3600 + (i % 3) * 180);
+      btn.className = "mob-mod-chip" + (activeMod === m.id ? " active" : "");
+      btn.innerHTML = `<span class="dot" style="background:${theme.accent}"></span>${m.label}<span class="mob-mod-count">${count}</span>`;
+      btn.title = `${m.label} · ${count} lotes · ${(Number(m.ha) || 0).toFixed(2)} ha`;
+      btn.addEventListener("click", () => setActiveMod(activeMod === m.id ? null : m.id));
+      mobModScroll.appendChild(btn);
     });
+  }
+
+  function updateMobileKpis() {
+    const f = activeFundo();
+    const ha = data && data.totalHa != null ? Number(data.totalHa) : 0;
+    const nLots = lots.length;
+    const nMods = modules.length;
+    if (mobTitle) mobTitle.textContent = f.label;
+    if (mobKpiLots) mobKpiLots.textContent = String(nLots || "—");
+    if (mobKpiHa) {
+      mobKpiHa.textContent = Number.isFinite(ha) ? ha.toFixed(2) : "—";
+    }
+    if (mobKpiMods) mobKpiMods.textContent = String(nMods || "—");
+    if (mobKpiFilter) {
+      const mod = activeMod != null ? modById[activeMod] : null;
+      mobKpiFilter.textContent = mod ? mod.label : "Todos";
+    }
+    if (mobFilterInfo) {
+      const mod = activeMod != null ? modById[activeMod] : null;
+      mobFilterInfo.textContent = mod
+        ? `${f.label} · ${mod.label} · ${countLotesModulo(mod)} lotes`
+        : `${f.label} · todos los módulos · ${nLots} lotes`;
+    }
+    if (mobFundoSelect && mobFundoSelect.value !== activeFundoId) {
+      mobFundoSelect.value = activeFundoId;
+    }
+  }
+
+  function renderModules() {
+    if (modList) {
+      modList.innerHTML = "";
+      const totalHa = Number(data && data.totalHa) || modules.reduce((s, m) => s + (Number(m.ha) || 0), 0) || 1;
+      modules.forEach((m, i) => {
+        const count = countLotesModulo(m);
+        const ha = Number(m.ha) || 0;
+        const haTxt = ha.toFixed(2);
+        const pct = Math.max(0, Math.min(100, (ha / totalHa) * 100));
+        const pctTxt = pct.toFixed(1) + "%";
+        const theme = moduleTheme(m.id);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "mod-card" + (activeMod === m.id ? " is-on" : "");
+        btn.dataset.mod = String(m.id);
+        btn.style.setProperty("--mod-accent", theme.accent);
+        btn.style.setProperty("--mod-soft", theme.soft);
+        btn.style.setProperty("--mod-bar", theme.bar);
+        btn.title = `${m.label} · ${count} lotes · ${haTxt} ha · ${pctTxt}`;
+        btn.innerHTML = `
+          <div class="mod-card-top">
+            <div class="mod-card-id">
+              <span class="mod-card-ico" aria-hidden="true">
+                <i></i><i></i><i></i>
+              </span>
+              <b>${m.label}</b>
+            </div>
+            <span class="mod-card-pct">${pctTxt}</span>
+          </div>
+          <div class="mod-card-ha"><strong>${haTxt}</strong><small>ha</small></div>
+          <div class="mod-card-lots">${count} lote${count === 1 ? "" : "s"}</div>
+          <div class="mod-card-bar" aria-hidden="true"><span data-bar-pct="${pct.toFixed(2)}"></span></div>`;
+        btn.addEventListener("click", () => {
+          setActiveMod(activeMod === m.id ? null : m.id);
+        });
+        modList.appendChild(btn);
+        const bar = btn.querySelector(".mod-card-bar span");
+        playBarAnim(bar, pct, 0.55 + i * 0.42, 3600 + (i % 3) * 180);
+      });
+    }
+    buildMobModChips();
+    updateMobileKpis();
   }
 
   function applyModFilter() {
@@ -401,6 +590,7 @@
     if (kpiLotsSub) {
       kpiLotsSub.textContent = nMods + " módulo" + (nMods === 1 ? "" : "s");
     }
+    updateMobileKpis();
   }
 
   function playBarAnim(el, pct, delaySec, durationMs) {
@@ -547,32 +737,109 @@
     requestAnimationFrame(fitToScreen);
   }
 
-  // Pan / zoom
+  // Pan / zoom (mouse + touch + pinch)
   let dragging = false, sx = 0, sy = 0, startPanX = 0, startPanY = 0, moved = false;
-  viewport.addEventListener("mousedown", e => {
-    if (e.button !== 0) return;
-    if (e.target.closest("select, button, input, .side, .topbar, .lot-float")) return;
-    // En celdas: no iniciar pan (el clic abre la ficha)
-    if (e.target.closest(".cell:not(.empty), .split-half")) return;
+  let suppressClick = false;
+  const activePointers = new Map();
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+
+  function pointerDist(a, b) {
+    const dx = a.clientX - b.clientX;
+    const dy = a.clientY - b.clientY;
+    return Math.hypot(dx, dy);
+  }
+  function pointerMid(a, b) {
+    return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+  }
+
+  viewport.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target.closest("select, button, input, .side, .topbar, .lot-float, .hint, .map-mobile-ui, .mob-chrome")) return;
+    activePointers.set(e.pointerId, e);
+    try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+
+    if (activePointers.size === 2) {
+      const pts = [...activePointers.values()];
+      pinchStartDist = pointerDist(pts[0], pts[1]) || 1;
+      pinchStartZoom = zoomMul;
+      dragging = false;
+      viewport.classList.remove("dragging");
+      return;
+    }
+
+    // En móvil se puede panear desde celdas; en desktop mouse sobre celda = solo ficha
+    const onCell = !!e.target.closest(".cell:not(.empty), .split-half");
+    if (e.pointerType === "mouse" && onCell) return;
+
     dragging = true;
     moved = false;
     viewport.classList.add("dragging");
-    sx = e.clientX; sy = e.clientY;
-    startPanX = panX; startPanY = panY;
+    sx = e.clientX;
+    sy = e.clientY;
+    startPanX = panX;
+    startPanY = panY;
   });
-  window.addEventListener("mousemove", e => {
+
+  viewport.addEventListener("pointermove", e => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, e);
+
+    if (activePointers.size >= 2) {
+      const pts = [...activePointers.values()];
+      const dist = pointerDist(pts[0], pts[1]) || 1;
+      const mid = pointerMid(pts[0], pts[1]);
+      applyZoom(pinchStartZoom * (dist / pinchStartDist), mid.x, mid.y);
+      moved = true;
+      suppressClick = true;
+      return;
+    }
+
     if (!dragging) return;
     const dx = e.clientX - sx;
     const dy = e.clientY - sy;
-    if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+    if (Math.abs(dx) + Math.abs(dy) > 6) {
+      moved = true;
+      suppressClick = true;
+    }
     panX = startPanX + dx;
     panY = startPanY + dy;
+    clampPan();
     applyTransform();
   });
-  window.addEventListener("mouseup", () => {
+
+  function endPointer(e) {
+    activePointers.delete(e.pointerId);
+    try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (activePointers.size < 2) {
+      pinchStartDist = 0;
+    }
+    if (activePointers.size === 1) {
+      const left = [...activePointers.values()][0];
+      dragging = true;
+      moved = false;
+      sx = left.clientX;
+      sy = left.clientY;
+      startPanX = panX;
+      startPanY = panY;
+      viewport.classList.add("dragging");
+      return;
+    }
     dragging = false;
     viewport.classList.remove("dragging");
-  });
+    if (suppressClick) {
+      setTimeout(() => { suppressClick = false; }, 280);
+    }
+  }
+  viewport.addEventListener("pointerup", endPointer);
+  viewport.addEventListener("pointercancel", endPointer);
+
+  viewport.addEventListener("click", e => {
+    if (!suppressClick) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+
   viewport.addEventListener("wheel", e => {
     e.preventDefault();
     applyZoom(zoomMul * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX, e.clientY);
@@ -582,10 +849,24 @@
   document.getElementById("zoomOut")?.addEventListener("click", () => applyZoom(zoomMul / 1.15));
   document.getElementById("zoomFit")?.addEventListener("click", fitToScreen);
   fundoSelect?.addEventListener("change", e => loadFundo(e.target.value));
-  window.addEventListener("resize", () => requestAnimationFrame(fitToScreen));
+  mobFundoSelect?.addEventListener("change", e => loadFundo(e.target.value));
+  document.getElementById("mobLogoutBtn")?.addEventListener("click", () => {
+    clearLotCard();
+    lockApp();
+  });
+  document.getElementById("mobPanelToggle")?.addEventListener("click", toggleMobChrome);
+  window.addEventListener("resize", () => {
+    syncMobileChromeUi();
+    requestAnimationFrame(fitToScreen);
+  });
+  window.addEventListener("orientationchange", () => {
+    syncMobileChromeUi();
+    requestAnimationFrame(() => requestAnimationFrame(fitToScreen));
+  });
   window.addEventListener("keydown", e => {
     if (e.key === "Escape") clearLotCard();
   });
+  syncMobileChromeUi();
 
   // ——— Acceso por contraseña ———
   const ACCESS_KEY = "mapa-web-access-ok";
